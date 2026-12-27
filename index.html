@@ -68,7 +68,7 @@ function diasLaborables(inicio, fin) {
 
 function esUrgenciaInmediata(texto) {
   const t = texto.toLowerCase();
-  const palabras = ['atasco', 'atascada', 'atascado', 'caldera rota', 'caldera averiada', 'sin agua caliente', 'sin calefaccion', 'sin calefacción'];
+  const palabras = ["atasco", "atascada", "atasko", "fuga agua", "caldera averiada", "sin agua caliente", "sin calefaccion", "caldera","gas", "sin gas", "gasipe",];
   return palabras.some(p => t.includes(p));
 }
 
