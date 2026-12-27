@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Txapuzak - Tareas</title>
+<style>
+  body { font-family: system-ui, Arial; background:#f0f2f5; margin:0; padding:12px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .config { background:#fff; padding:10px; border-radius:10px; margin-bottom:12px; }
+  .config input { width:100%; padding:8px; margin:4px 0; box-sizing:border-box; font-size:14px; }
+  button { padding:10px; width:100%; background:#0079bf; color:#fff; border:none; border-radius:8px; font-size:16px; margin-top:6px; }
+  .tarjeta { background:#fff; padding:12px; margin:8px 0; border-radius:10px; border-left:8px solid #999; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .verde { border-left-color:#61bd4f; }
+  .amarillo { border-left-color:#f2d600; }
+  .naranja { border-left-color:#ff9f1a; }
+  .rojo { border-left-color:#eb5a46; }
+  .rojo-doble { border-left: 12px solid #b71c1c; box-shadow: inset 6px 0 0 #eb5a46, 0 1px 3px rgba(0,0,0,.1); }
+  .titulo { font-weight:bold; font-size:16px; }
+  .info { font-size:12px; color:#555; margin-top:6px; }
+  .urgente { color:#b71c1c; font-weight:bold; }
+  select { width:100%; padding:8px; margin-top:8px; font-size:14px; border-radius:6px; border:1px solid #ccc; }
+  .error { color:#c00; font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+
+<h1>Txapuzak - Lista de Tareas</h1>
+
+<div class="config" id="configBox">
+  <b>Pega tus claves una sola vez:</b>
+  <input id="apiKey" placeholder="API Key">
+  <input id="token" placeholder="Token">
+  <button onclick="guardarYcargar()">Guardar y cargar</button>
+  <div class="error" id="err"></div>
+</div>
+
+<div id="lista"></div>
+
+<script>
+const BOARD_ID = "5b86c7a72bedfe1065fa92e8";
+const LISTA_TAREAS = "Tareak";
+let listas = {};
+
+function guardarYcargar() {
+  const k = document.getElementById('apiKey').value.trim();
+  const t = document.getElementById('token').value.trim();
+  if (!k || !t) { document.getElementById('err').textContent = "Faltan claves"; return; }
+  localStorage.setItem('trelloKey', k);
+  localStorage.setItem('trelloToken', t);
+  document.getElementById('configBox').style.display = 'none';
+  cargarTablero();
+}
+
+function diasLaborables(inicio, fin) {
+  let count = 0;
+  const d = new Date(inicio);
+  d.setHours(0,0,0,0);
+  const f = new Date(fin);
+  f.setHours(0,0,0,0);
+  while (d < f) {
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) count++;
+    d.setDate(d.getDate() + 1);
+  }
+  return count;
+}
+
+function esUrgenciaInmediata(texto) {
+  const t = texto.toLowerCase();
+  const palabras = ['atasco', 'atascada', 'atascado', 'caldera rota', 'caldera averiada', 'sin agua caliente', 'sin calefaccion', 'sin calefacción'];
+  return palabras.some(p => t.includes(p));
+}
+
+function calcularColor(diasLab, texto) {
+  if (esUrgenciaInmediata(texto)) return { clase: 'rojo', etiqueta: '🔴 URGENTE DESDE DÍA 1' };
+
+  if (diasLab > 20) return { clase: 'rojo-doble', etiqueta: '🔴🔴 +20 DÍAS LAB' };
+  if (diasLab >= 10 && diasLab <= 20) return { clase: 'rojo', etiqueta: '🔴 +10 DÍAS LAB' };
+  if (diasLab >= 7 && diasLab < 10) return { clase: 'rojo-doble', etiqueta: '🔴🔴 ROJO DOBLE (3 días en rojo)' };
+  if (diasLab >= 4 && diasLab < 7) return { clase: 'rojo', etiqueta: '🔴 Rojo' };
+  if (diasLab === 3) return { clase: 'naranja', etiqueta: '🟠 Naranja' };
+  if (diasLab === 2) return { clase: 'amarillo', etiqueta: '🟡 Amarillo' };
+  return { clase: 'verde', etiqueta: '🟢 Verde' };
+}
+
+async function cargarTablero() {
+  const key = localStorage.getItem('trelloKey');
+  const token = localStorage.getItem('trelloToken');
+  if (!key || !token) {
+    document.getElementById('configBox').style.display = 'block';
+    return;
+  }
+
+  try {
+    const [rListas, rTarjetas] = await Promise.all([
+      fetch('https://api.trello.com/1/boards/' + BOARD_ID + '/lists?key=' + key + '&token=' + token),
+      fetch('https://api.trello.com/1/boards/' + BOARD_ID + '/cards?key=' + key + '&token=' + token + '&fields=name,desc,idList,dateCreated,due,labels')
+    ]);
+
+    if (!rListas.ok || !rTarjetas.ok) throw new Error("Claves incorrectas o tablero no encontrado");
+
+    const arrListas = await rListas.json();
+    const tarjetas = await rTarjetas.json();
+
+    listas = {};
+    arrListas.forEach(l => listas[l.id] = l.name);
+
+    // Buscar el ID de la lista "Tareas"
+    const listaTareas = arrListas.find(l => l.name.trim().toLowerCase() === LISTA_TAREAS.toLowerCase());
+    if (!listaTareas) throw new Error('No se encontró la lista "' + LISTA_TAREAS + '"');
+
+    // Filtrar SOLO las tarjetas de la lista Tareas
+    const soloTareas = tarjetas.filter(c => c.idList === listaTareas.id);
+
+    const ahora = new Date();
+    const conDatos = soloTareas.map(c => {
+      const diasLab = diasLaborables(new Date(c.dateCreated), ahora);
+      const texto = c.name + ' ' + (c.desc || '');
+      const color = calcularColor(diasLab, texto);
+      return { ...c, diasLab, color };
+    });
+
+    // Ordenar por urgencia y días
+    conDatos.sort((a, b) => {
+      const peso = c => {
+        let p = c.diasLab;
+        if (esUrgenciaInmediata(c.name + ' ' + (c.desc||''))) p += 1000;
+        if (c.color.clase === 'rojo-doble') p += 500;
+        if (c.color.clase === 'rojo') p += 300;
+        if (c.color.clase === 'naranja') p += 200;
+        if (c.color.clase === 'amarillo') p += 100;
+        return p;
+      };
+      return peso(b) - peso(a);
+    });
+
+    document.getElementById('lista').innerHTML = conDatos.map(c => {
+      const opciones = arrListas.map(l => '<option value="' + l.id + '" ' + (l.id === c.idList ? 'selected' : '') + '>' + l.name + '</option>').join('');
+      return '<div class="tarjeta ' + c.color.clase + '">' +
+        '<div class="titulo">' + c.name + '</div>' +
+        '<div class="info">' + c.color.etiqueta + ' · ' + c.diasLab + ' días lab. · Lista: ' + (listas[c.idList] || '?') + '</div>' +
+        '<select onchange="mover(\'' + c.id + '\', this.value)">' + opciones + '</select>' +
+      '</div>';
+    }).join('') || '<p>No hay tarjetas en Tareas</p>';
+
+  } catch (e) {
+    document.getElementById('err').textContent = e.message;
+    document.getElementById('configBox').style.display = 'block';
+  }
+}
+
+async function mover(cardId, nuevaLista) {
+  const key = localStorage.getItem('trelloKey');
+  const token = localStorage.getItem('trelloToken');
+  await fetch('https://api.trello.com/1/cards/' + cardId + '?idList=' + nuevaLista + '&key=' + key + '&token=' + token, { method: 'PUT' });
+  cargarTablero();
+}
+
+cargarTablero();
+</script>
+</body>
+</html>
